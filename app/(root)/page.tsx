@@ -1,20 +1,20 @@
 import React from "react";
+export const dynamic = "force-dynamic";
+
 import { Button } from "@/components/ui/button";
 import Link from "next/link";
 import Image from "next/image";
 import InterviewCard from "@/components/InterviewCard";
 
+import { getCurrentUser } from "@/lib/actions/auth.action";
 import {
-    getCurrentUser,
     getInterviewsByUserId,
-    getLatestInterviews,
-} from "@/lib/actions/auth.action";
+    getFeedbackByInterviewId,
+} from "@/lib/actions/general.action";
 
 const Page = async () => {
-    // Get current logged in user
     const user = await getCurrentUser();
 
-    // Prevent undefined user errors
     if (!user) {
         return (
             <div className="flex justify-center items-center h-[60vh]">
@@ -23,14 +23,32 @@ const Page = async () => {
         );
     }
 
-    // Fetch interviews in parallel
-    const [userInterviews, latestInterviews] = await Promise.all([
-        getInterviewsByUserId(user.id),
-        getLatestInterviews({ userId: user.id }),
-    ]);
+    const interviews = await getInterviewsByUserId(user.id!);
 
-    const hasPastInterviews = userInterviews?.length > 0;
-    const hasUpcomingInterviews = latestInterviews?.length > 0;
+    // Check which interviews have already been completed
+    const interviewsWithStatus = await Promise.all(
+        (interviews || []).map(async (interview) => {
+            const feedback = await getFeedbackByInterviewId({
+                interviewId: interview.id,
+                userId: user.id!,
+            });
+
+            return {
+                interview,
+                hasFeedback: !!feedback,
+            };
+        })
+    );
+
+    // No feedback = user still needs to take it
+    const interviewsToTake = interviewsWithStatus
+        .filter(({ hasFeedback }) => !hasFeedback)
+        .map(({ interview }) => interview);
+
+    // Feedback exists = interview has already been completed
+    const completedInterviews = interviewsWithStatus
+        .filter(({ hasFeedback }) => hasFeedback)
+        .map(({ interview }) => interview);
 
     return (
         <>
@@ -57,32 +75,48 @@ const Page = async () => {
                 />
             </section>
 
-            {/* Past Interviews */}
-            <section className="flex flex-col gap-6 mt-8">
-                <h2>Your Interviews</h2>
-
-                <div className="interviews-section">
-                    {hasPastInterviews ? (
-                        userInterviews.map((interview) => (
-                            <InterviewCard {...interview} key={interview.id} />
-                        ))
-                    ) : (
-                        <p>You haven't taken any interviews yet</p>
-                    )}
-                </div>
-            </section>
-
-            {/* New Interviews */}
+            {/* Take an Interview */}
             <section className="flex flex-col gap-6 mt-8">
                 <h2>Take an Interview</h2>
 
                 <div className="interviews-section">
-                    {hasUpcomingInterviews ? (
-                        latestInterviews.map((interview) => (
-                            <InterviewCard {...interview} key={interview.id} />
+                    {interviewsToTake.length > 0 ? (
+                        interviewsToTake.map((interview) => (
+                            <InterviewCard
+                                key={interview.id}
+                                interviewId={interview.id}
+                                userId={user.id!}
+                                role={interview.role}
+                                type={interview.type}
+                                techstack={interview.techstack}
+                                createdAt={interview.createdAt}
+                            />
                         ))
                     ) : (
-                        <p>There are no new interviews available</p>
+                        <p>There are no interviews to take</p>
+                    )}
+                </div>
+            </section>
+
+            {/* Your Interviews */}
+            <section className="flex flex-col gap-6 mt-8">
+                <h2>Your Interviews</h2>
+
+                <div className="interviews-section">
+                    {completedInterviews.length > 0 ? (
+                        completedInterviews.map((interview) => (
+                            <InterviewCard
+                                key={interview.id}
+                                interviewId={interview.id}
+                                userId={user.id!}
+                                role={interview.role}
+                                type={interview.type}
+                                techstack={interview.techstack}
+                                createdAt={interview.createdAt}
+                            />
+                        ))
+                    ) : (
+                        <p>You haven't completed any interviews yet</p>
                     )}
                 </div>
             </section>
